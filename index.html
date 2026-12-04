@@ -165,9 +165,9 @@ table.pt td.otc{background:#FFF8F8;}
 .cal-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
 .cal-nav h3{font-size:16px;font-weight:600;}
 .cal-nav-b{display:flex;gap:6px;}
-.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--b);border:1px solid var(--b);border-radius:10px;overflow:hidden;}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--b);border:1px solid var(--b);border-radius:10px;overflow:hidden;}
 .cal-dow{background:#F7F8FA;padding:7px 4px;text-align:center;font-size:11px;font-weight:600;color:var(--tm);}
-.cal-day{background:var(--s);padding:6px 4px;min-height:118px;cursor:pointer;transition:background .1s;position:relative;}
+.cal-day{background:var(--s);padding:6px 4px;min-height:118px;min-width:0;cursor:pointer;transition:background .1s;position:relative;}
 .cal-day:hover{background:#F0F5FF;}
 .cal-day.om{background:#FAFAFA;}
 .cal-day.om .cdn{color:var(--tm);}
@@ -220,7 +220,11 @@ table.pt td.otc{background:#FFF8F8;}
 .seat-card select{width:100%;padding:4px 5px;border:1.5px solid var(--b);border-radius:5px;font-size:11px;font-family:inherit;outline:none;background:var(--s);margin-top:4px;}font-size:12px;font-weight:600;padding:2px 8px;border-radius:5px;background:#F0F2F8;color:var(--ad);font-family:monospace;}
 .ip-ec{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;padding:2px 8px;border-radius:20px;background:var(--al);color:var(--ac);}
 .emp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;}
-@media(max-width:640px){.main{padding:14px;}.topbar,.tabnav{padding:0 14px;}.m2{grid-template-columns:1fr;}.cal-day{min-height:88px;}}
+@media(max-width:640px){.main{padding:14px;}.topbar,.tabnav{padding:0 14px;}.m2{grid-template-columns:1fr;}.cal-day{min-height:88px;}
+  /* 모바일 달력: 일~토 7칸이 한 화면에 들어오도록 여백·글자 축소, 긴 연차명은 칸 안에서 줄바꿈 */
+  .cal-day{padding:4px 2px;min-height:76px;}.cal-dow{padding:6px 0;font-size:10px;}.cdn{font-size:11px;margin-bottom:2px;}
+  .cal-chips{gap:2px;}.cc{font-size:9.5px;padding:1px 2px;letter-spacing:-.4px;word-break:break-all;line-height:1.25;}
+  .cal-nav{gap:8px;flex-wrap:wrap;}.cal-nav h3{font-size:15px;white-space:nowrap;}.cal-nav-b .btn{white-space:nowrap;padding:5px 9px;}}
 /* ── 실적집계(perfagg) 도구 & 전체실적(allperf) 카드 ── */
 .pa-team-block{margin-bottom:16px;}
 .pa-retired-block{margin-top:20px;border-top:2px dashed var(--b);padding-top:12px;opacity:.75;}
