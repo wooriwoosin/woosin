@@ -54,6 +54,19 @@ function timingSafeEq(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
+function decodeJwtPayload(jwt: string): Record<string, unknown> {
+  try {
+    const part = jwt.split(".")[1];
+    if (!part) return {};
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((part.length + 3) % 4);
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const obj = JSON.parse(new TextDecoder().decode(bytes));
+    return obj && typeof obj === "object" ? obj : {};
+  } catch (_e) {
+    return {};
+  }
+}
 function getCookie(req: Request, name: string): string {
   const raw = req.headers.get("cookie") || "";
   for (const part of raw.split(";")) {
@@ -115,6 +128,7 @@ async function callback(url: URL, req: Request): Promise<Response> {
 
   // code → access token (서버에서만)
   let accessToken = "";
+  let idClaims: Record<string, unknown> = {};
   try {
     const tr = await fetchT(TOKEN_URL, {
       method: "POST",
@@ -128,7 +142,10 @@ async function callback(url: URL, req: Request): Promise<Response> {
       }),
     });
     if (!tr.ok) return fail("token", `status ${tr.status}`);
-    accessToken = String((await tr.json()).access_token || "");
+    const tj = await tr.json();
+    accessToken = String(tj.access_token || "");
+    // id_token 은 토큰 엔드포인트에서 서버가 TLS로 직접 받은 것이므로 내용(claims)만 읽어 보조로 사용
+    idClaims = decodeJwtPayload(String(tj.id_token || ""));
   } catch (_e) {
     return fail("token", "network");
   }
@@ -146,8 +163,15 @@ async function callback(url: URL, req: Request): Promise<Response> {
     accessToken = "";
   }
 
-  const email = String(info.email || "").trim().toLowerCase();
-  if (!email || info.email_verified !== true) return fail("unverified");
+  // 이메일/인증여부: UserInfo 우선, 없으면 id_token claims 사용
+  const email = String(info.email || idClaims.email || "").trim().toLowerCase();
+  const evRaw = info.email_verified !== undefined ? info.email_verified : idClaims.email_verified;
+  // 진단용(값이 아닌 "어떤 항목이 왔는지"만 기록)
+  const diag = `ui=[${Object.keys(info).join(",")}] id=[${Object.keys(idClaims).join(",")}] ev=${typeof evRaw}`;
+  if (!email) return fail("noemail", diag);
+  // 명시적으로 미인증(false)이면 거부. 네이버웍스는 회사 관리자가 발급한 계정이라 값이 아예 없을 수 있어
+  // 그 경우엔 아래의 회사 도메인 + 관리자가 미리 등록한 nwEmail 정확 일치로 판단한다.
+  if (evRaw === false || evRaw === "false") return fail("unverified", diag);
   const domain = email.split("@")[1] || "";
   if (!ALLOWED_DOMAINS.includes(domain)) return fail("domain", domain);
 
