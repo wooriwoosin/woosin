@@ -48,7 +48,7 @@ code{background:#E8EEFF;color:var(--ad);padding:2px 6px;border-radius:4px;font-s
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 16px;border-radius:var(--r);font-size:14px;font-weight:500;cursor:pointer;border:none;transition:all .15s;font-family:inherit;line-height:1;}
 .btn-pr{background:var(--ac);color:#fff;}.btn-pr:hover{background:var(--ad);}
 .btn-fu{width:100%;padding:12px;font-size:15px;margin-top:6px;}
-.nw-or{display:flex;align-items:center;gap:10px;margin:16px 0 4px;color:var(--tm);font-size:12px;}.nw-or::before,.nw-or::after{content:'';flex:1;height:1px;background:var(--b);}
+.nw-help{margin-top:14px;text-align:center;color:var(--tm);font-size:12px;line-height:1.6;word-break:keep-all;}
 .nw-btn{background:#00C73C;color:#fff;border:none;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;}.nw-btn:hover{background:#00B035;}.nw-btn:disabled{opacity:.6;cursor:default;}
 .nw-logo{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;background:#fff;color:#00C73C;font-size:13px;}
 .btn-se{background:var(--bg);color:var(--tp);border:1.5px solid var(--b);}.btn-se:hover{border-color:var(--bs);}
@@ -293,16 +293,11 @@ table.pt td.otc{background:#FFF8F8;}
     <div class="llogo">
       <div class="lico"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg></div>
       <h1>업무 관리 시스템</h1>
-      <p>로그인하여 시작하세요</p>
+      <p>네이버웍스 계정으로 로그인하세요</p>
     </div>
     <div id="l-al" style="display:none"></div>
-    <div class="fg"><label>아이디</label><input type="text" id="lid" placeholder="아이디" autocomplete="username"></div>
-    <div class="fg"><label>비밀번호 <span style="color:var(--tm);font-size:11px">(없으면 비워두세요)</span></label><input type="password" id="lpw" placeholder="비밀번호" autocomplete="current-password"></div>
-    <button class="btn btn-pr btn-fu" id="lbtn">로그인</button>
-    <div id="nw-login-wrap" style="display:none">
-      <div class="nw-or"><span>또는</span></div>
-      <button type="button" class="btn btn-fu nw-btn" id="nw-login-btn"><b class="nw-logo">W</b>네이버웍스로 로그인</button>
-    </div>
+    <button type="button" class="btn btn-fu nw-btn" id="nw-login-btn"><b class="nw-logo">W</b>네이버웍스로 로그인</button>
+    <p class="nw-help">휴대폰번호 또는 네이버웍스 아이디로 로그인할 수 있어요.<br>로그인이 안 되면 관리자에게 네이버웍스 계정 연결을 요청하세요.</p>
   </div>
 </div>
 
@@ -931,9 +926,9 @@ table.pt td.otc{background:#FFF8F8;}
     <div class="mttl">직원 추가</div>
     <div class="slbl">로그인 정보</div>
     <div class="fg"><label>아이디 *</label><input type="text" id="ne-id" placeholder="empD"></div>
-    <div class="fg" id="ne-pw-wrap">
-      <label>비밀번호 <span id="ne-pw-hint" style="font-size:11px;color:var(--tm)">(선택)</span></label>
-      <input type="password" id="ne-pw">
+    <div class="fg">
+      <label>네이버웍스 계정 <span style="font-size:11px;color:var(--tm)">(로그인용 이메일, 나중에 입력해도 됨)</span></label>
+      <input type="email" id="ne-nwEmail" placeholder="예: hong@woori777.by-works.com">
     </div>
     <div class="fg">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
@@ -1502,7 +1497,6 @@ function gasWrite(body){
 var SUPA_URL='https://iwfiilgjiqkdsuybqwwk.supabase.co';
 var SUPA_KEY='sb_publishable_q3SLb7fToGXt9J4o7tkYOw_QArw7mQ9'; // 공개용 키(프론트 노출 OK). RLS로 로그인한 사람만 접근 가능.
 var AUTH_EMAIL_DOMAIN='woosin.local';
-var DEFAULT_PW='woosin-blank-0000'; // 비번 없는 직원용 기본비번(직원은 몰라도 됨 - 빈칸이면 자동 사용)
 var sb=null;
 // 네트워크가 막혀 응답이 안 올 때 무한 대기("확인 중..." 멈춤) 대신 20초 뒤 오류로 끝내기
 function _fetchTimeout(url, opts){
@@ -1554,20 +1548,7 @@ async function supaDispatch(action, data){
     switch(action){
       case 'ping': return { ok:true };
 
-      // ── 인증 ──
-      case 'login': {
-        var r=await sb.auth.signInWithPassword({ email:_loginEmail(data.id), password: data.pw?String(data.pw):DEFAULT_PW });
-        if(r.error){
-          var em=r.error.message||'';
-          console.error('로그인 오류:', r.error);
-          if(/invalid login credentials/i.test(em)) return { ok:false, error:'아이디 또는 비밀번호가 올바르지 않습니다.' };
-          return { ok:false, error:'로그인 서버 오류: '+em };
-        }
-        var rows=_chk(await sb.from('직원').select('*').eq('id',String(data.id).trim()).limit(1));
-        if(!rows||!rows.length) return { ok:false, error:'직원 정보를 찾을 수 없습니다. 관리자에게 문의하세요.' };
-        var u=rows[0]; u.skills=_skillsObj(u.skills); _normEmpBools(u); delete u.pw;
-        return { ok:true, user:u };
-      }
+      // (인증은 네이버웍스 로그인만 사용 — nwHandleReturn 참고)
 
       // ── 직원 ──
       case 'getEmployees':
@@ -1970,18 +1951,7 @@ function demo(action,data){
   return{ok:false,error:'알 수 없는 액션: '+action};
 }
 
-// ── 로그인 ────────────────────────────────────
-function doLogin(){
-  var id=document.getElementById('lid').value.trim();
-  var pw=document.getElementById('lpw').value;
-  if(!id){showAl('l-al','아이디를 입력하세요.','er');return;}
-  document.getElementById('lbtn').textContent='확인 중...';
-  api('login',{id:id,pw:pw}).then(function(res){
-    document.getElementById('lbtn').textContent='로그인';
-    if(!res.ok){showAl('l-al',res.error,'er');return;}
-    _afterLogin(res.user);
-  });
-}
+// ── 로그인 (네이버웍스 로그인만 사용) ───────────
 function _afterLogin(user){
   CU=user;
   sessionStorage.setItem('cu',JSON.stringify(CU));
@@ -1995,7 +1965,6 @@ function _afterLogin(user){
 // ── 네이버웍스 로그인 ───────────────────────────
 // 실제 인증은 Supabase Edge Function(nw-auth)이 서버에서 처리한다(supabase/functions/nw-auth).
 // 브라우저는 시작 주소로 이동만 하고, 돌아올 때 받은 1회용 토큰으로 Supabase 세션을 만든다.
-var NW_LOGIN_ON=true; // 네이버웍스 설정 완료 후 true 로 바꾸면 모든 직원에게 버튼 표시 (그 전엔 ?nwtest=1 로만 보임)
 var NW_AUTH_START=SUPA_URL+'/functions/v1/nw-auth/start';
 var NW_ERR_MSG={
   cancel:'네이버웍스 로그인이 취소됐어요.',
@@ -2006,12 +1975,8 @@ var NW_ERR_MSG={
   notlinked:'이 네이버웍스 계정이 인트라넷 직원과 연결돼 있지 않아요. 관리자에게 연결을 요청하세요.',
   dup:'같은 네이버웍스 계정이 여러 직원에게 연결돼 있어요. 관리자에게 문의하세요.',
   retired:'퇴사 처리된 계정이에요.',
-  config:'네이버웍스 로그인 설정이 아직 완료되지 않았어요. 아이디로 로그인하세요.'
+  config:'네이버웍스 로그인 설정에 문제가 있어요. 관리자에게 문의하세요.'
 };
-function nwInitLoginUI(){
-  var on=NW_LOGIN_ON||/[?&]nwtest=1(&|$)/.test(location.search);
-  var w=document.getElementById('nw-login-wrap'); if(w) w.style.display=on?'block':'none';
-}
 function nwLoginStart(){
   var b=document.getElementById('nw-login-btn');
   if(b){ b.disabled=true; b.lastChild.textContent='네이버웍스로 이동 중...'; }
@@ -2025,14 +1990,15 @@ function nwHandleReturn(){
   // 1회용 토큰이 주소창/방문기록에 남지 않게 즉시 제거
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){ location.hash=''; }
   var err=p.get('nwerr');
-  if(err){ showAl('l-al',NW_ERR_MSG[err]||('네이버웍스 로그인 중 오류가 발생했어요('+err+'). 잠시 후 다시 시도하거나 아이디로 로그인하세요.'),'er'); return true; }
+  if(err){ showAl('l-al',NW_ERR_MSG[err]||('네이버웍스 로그인 중 오류가 발생했어요('+err+'). 잠시 후 다시 시도해 주세요.'),'er'); return true; }
   var th=p.get('nwt'), id=(p.get('nwid')||'').trim();
   if(!th||!id||!window.sb){ showAl('l-al','네이버웍스 로그인 정보를 확인할 수 없어요. 다시 시도해 주세요.','er'); return true; }
   CU=null; sessionStorage.removeItem('cu');
   showAl('l-al','네이버웍스 로그인 확인 중...','in');
   (async function(){
     try{
-      var r=await sb.auth.verifyOtp({ token_hash:th, type:'magiclink' });
+      var vt=p.get('nwty')==='signup'?'signup':'magiclink'; // 신규 직원(첫 로그인)은 signup
+      var r=await sb.auth.verifyOtp({ token_hash:th, type:vt });
       if(r.error||!r.data||!r.data.user) throw new Error((r.error&&r.error.message)||'세션 생성 실패');
       if(String(r.data.user.email||'').toLowerCase()!==_loginEmail(id)){ try{ await sb.auth.signOut(); }catch(e){} throw new Error('계정 불일치'); }
       var rows=_chk(await sb.from('직원').select('*').eq('id',id).limit(1));
@@ -2061,8 +2027,7 @@ function doLogout(){
   if(window.sb) try{ sb.auth.signOut(); }catch(e){}
   document.getElementById('app').style.display='none';
   document.getElementById('login-screen').style.display='flex';
-  document.getElementById('lid').value='';
-  document.getElementById('lpw').value='';
+  var nwb=document.getElementById('nw-login-btn'); if(nwb){ nwb.disabled=false; nwb.lastChild.textContent='네이버웍스로 로그인'; }
 }
 
 // ── 앱 표시 ───────────────────────────────────
@@ -3802,7 +3767,6 @@ function openEmpD(id){
       '<div class="slbl">기본 정보 (관리자 수정 가능)<\/div>'+
       '<div class="m2">'+
       '<div class="fg"><label>아이디 <span style="font-size:11px;color:var(--tm)">(변경 시 재로그인 필요)<\/span><\/label><input type="text" id="ed-id" value="'+u.id+'"><\/div>'+
-      '<div class="fg"><label>비밀번호 재설정 <span style="color:var(--tm);font-size:11px">(빈칸=변경안함)<\/span><\/label><input type="password" id="ed-pw"><\/div>'+
       '<div class="fg"><label>직원명<\/label><input type="text" id="ed-name" value="'+u.name+'"><\/div>'+
       '<div class="fg"><label>입사일<\/label><input type="date" id="ed-hire" value="'+(u.hire||'')+'"><\/div>'+
       '<div class="fg"><label>연락처<\/label><input type="text" id="ed-phone" value="'+(u.phone||'')+'"><\/div>'+
@@ -3907,12 +3871,9 @@ function saveEmpFromModal(){
     if(nwv && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nwv)){ alert('네이버웍스 계정은 이메일 형식으로 입력해주세요.'); return; }
     fields.nwEmail=nwv||null;
   }
-  var pw=document.getElementById('ed-pw').value;
-  if(pw) fields.pw=pw;
   api('updateEmpAdmin',{id:_editEmpId,fields:fields}).then(function(res){
     if(!res.ok){alert(/nwEmail_uniq/.test(res.error||'')?'이미 다른 직원에게 연결된 네이버웍스 계정이에요.':(res.error||'저장 실패'));return;}
     var desc=fields.name+' 정보 수정';
-    if(pw) desc+=' (비밀번호 변경)';
     addLog(desc);
     closeM('m-empd');
     refreshEmpNameMap(function(){_loadedTabs.emps=0;_loadedTabs.eval=0;loadEmps();});
@@ -3947,20 +3908,21 @@ function deleteEmpFromModal(){
   });
 }
 function openAddEmp(){
-  ['ne-id','ne-pw','ne-name','ne-phone','ne-rank','ne-duty'].forEach(function(i){document.getElementById(i).value='';});
+  ['ne-id','ne-nwEmail','ne-name','ne-phone','ne-rank','ne-duty'].forEach(function(i){document.getElementById(i).value='';});
   document.getElementById('ne-hire').value='';
   document.getElementById('ne-admin').checked=false;
-  document.getElementById('ne-pw-hint').textContent='(선택)';
   document.getElementById('ne-team').innerHTML=buildTeamOptions('');
   openM('m-addemp');
 }
 function addEmp(){
   var isAdmin=document.getElementById('ne-admin').checked;
-  var pw=document.getElementById('ne-pw').value;
-  if(isAdmin&&!pw){alert('관리자는 비밀번호가 필수입니다.');return;}
+  var nwv=document.getElementById('ne-nwEmail').value.trim().toLowerCase();
+  if(nwv && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nwv)){ alert('네이버웍스 계정은 이메일 형식으로 입력해주세요.'); return; }
+  var newId=document.getElementById('ne-id').value.trim();
+  // 아이디는 내부 로그인 계정(아이디@woosin.local)에 쓰이므로 영문/숫자/._- 만 허용
+  if(newId && !/^[A-Za-z0-9._-]+$/.test(newId)){ alert('아이디는 영문, 숫자, . _ - 만 사용할 수 있어요.'); return; }
   var emp={
-    id:document.getElementById('ne-id').value.trim(),
-    pw:pw,
+    id:newId,
     name:document.getElementById('ne-name').value.trim(),
     hire:document.getElementById('ne-hire').value,
     phone:document.getElementById('ne-phone').value.trim(),
@@ -3969,8 +3931,10 @@ function addEmp(){
     duty:document.getElementById('ne-duty').value.trim(),
     role:isAdmin?'admin':'employee'
   };
+  if(nwv) emp.nwEmail=nwv;
   if(!emp.id||!emp.name){alert('아이디와 이름은 필수입니다.');return;}
   api('addEmployee',{emp:emp}).then(function(res){
+    if(!res.ok && /nwEmail_uniq/.test(res.error||'')) res.error='이미 다른 직원에게 연결된 네이버웍스 계정이에요.';
     if(res.ok){
       addLog(emp.name+' 직원 추가'+(isAdmin?' (관리자)':''));
       closeM('m-addemp');_loadedTabs.emps=0;_loadedTabs.eval=0;loadEmps();
@@ -4211,8 +4175,6 @@ function abdg(s){
 function openM(id){document.getElementById(id).classList.add('open');}
 function closeM(id){document.getElementById(id).classList.remove('open');}
 document.addEventListener('DOMContentLoaded',function(){
-  document.getElementById('lbtn').addEventListener('click',doLogin);
-  document.getElementById('lpw').addEventListener('keydown',function(e){if(e.key==='Enter')doLogin();});
   document.getElementById('lo-btn').addEventListener('click',doLogout);
   document.getElementById('my-q-btn').addEventListener('click',loadMyPerf);
   document.getElementById('cal-prev').addEventListener('click',function(){moveCal(-1);});
@@ -4262,10 +4224,6 @@ document.addEventListener('DOMContentLoaded',function(){
   if(evalScoreBtn) evalScoreBtn.addEventListener('click',openEmpScoreTargets);
   document.getElementById('addemp-cancel').addEventListener('click',function(){closeM('m-addemp');});
   document.getElementById('addemp-ok').addEventListener('click',addEmp);
-  // 관리자 체크박스 → 비밀번호 힌트 변경
-  document.getElementById('ne-admin').addEventListener('change',function(){
-    document.getElementById('ne-pw-hint').textContent=this.checked?'(필수)':'(선택)';
-  });
   function closeEmpModal(){
     document.getElementById('empd-ok').style.display='';
     document.getElementById('empd-del').style.display='';
@@ -4328,7 +4286,6 @@ document.addEventListener('DOMContentLoaded',function(){
   // 네이버웍스 로그인 버튼 + 네이버웍스에서 돌아온 경우 처리
   var nwBtn=document.getElementById('nw-login-btn');
   if(nwBtn) nwBtn.addEventListener('click',nwLoginStart);
-  nwInitLoginUI();
   if(nwHandleReturn()) return;
   var s=sessionStorage.getItem('cu');
   if(s){

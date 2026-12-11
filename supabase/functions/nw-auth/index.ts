@@ -186,13 +186,20 @@ async function callback(url: URL, req: Request): Promise<Response> {
 
   // 인트라넷(Supabase) 로그인용 1회용 토큰 발급 (메일 발송 없음)
   const loginEmail = `${String(emp.id).trim().toLowerCase()}@${LOGIN_EMAIL_DOMAIN}`;
-  const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "magiclink", email: loginEmail });
+  let { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "magiclink", email: loginEmail });
+  if (linkErr || !link?.properties?.hashed_token) {
+    // 신규 직원: Supabase 로그인 계정이 없으면 비밀번호 없이 만든 뒤 다시 시도 (비밀번호 로그인은 불가)
+    const { error: cErr } = await admin.auth.admin.createUser({ email: loginEmail, email_confirm: true });
+    if (!cErr) ({ data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "magiclink", email: loginEmail }));
+  }
   const tokenHash = link?.properties?.hashed_token;
-  if (linkErr || !tokenHash) return fail("server", "generateLink");
+  if (linkErr || !tokenHash) return fail("server", `generateLink ${linkErr?.message || ""}`.trim());
+  // 신규 직원처럼 Supabase 계정이 아직 없으면 generateLink 가 계정을 만들고 'signup' 토큰을 준다
+  const vtype = String(link?.properties?.verification_type || "magiclink");
 
-  console.log(JSON.stringify({ event: "auth.login_succeeded", method: "naver_works", empId: emp.id }));
+  console.log(JSON.stringify({ event: "auth.login_succeeded", method: "naver_works", empId: emp.id, vtype }));
   // # 뒤(fragment)는 서버로 전송되지 않음. 인트라넷이 받자마자 주소창에서 지움.
-  const frag = new URLSearchParams({ nwt: tokenHash, nwid: String(emp.id) }).toString();
+  const frag = new URLSearchParams({ nwt: tokenHash, nwid: String(emp.id), nwty: vtype }).toString();
   return redirect(`${APP_URL}#${frag}`, { "set-cookie": stateCookie("", 0) });
 }
 
