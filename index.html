@@ -1995,7 +1995,7 @@ function _afterLogin(user){
 // ── 네이버웍스 로그인 ───────────────────────────
 // 실제 인증은 Supabase Edge Function(nw-auth)이 서버에서 처리한다(supabase/functions/nw-auth).
 // 브라우저는 시작 주소로 이동만 하고, 돌아올 때 받은 1회용 토큰으로 Supabase 세션을 만든다.
-var NW_LOGIN_ON=false; // 네이버웍스 설정 완료 후 true 로 바꾸면 모든 직원에게 버튼 표시 (그 전엔 ?nwtest=1 로만 보임)
+var NW_LOGIN_ON=true; // 네이버웍스 설정 완료 후 true 로 바꾸면 모든 직원에게 버튼 표시 (그 전엔 ?nwtest=1 로만 보임)
 var NW_AUTH_START=SUPA_URL+'/functions/v1/nw-auth/start';
 var NW_ERR_MSG={
   cancel:'네이버웍스 로그인이 취소됐어요.',
