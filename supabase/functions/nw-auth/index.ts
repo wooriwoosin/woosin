@@ -10,6 +10,7 @@
 //   6) 그 직원의 Supabase 로그인용 1회용 토큰을 만들어 인트라넷으로 돌려보냄
 //
 //  비밀값(Client Secret, service_role 키)은 Supabase Secrets 에만 둔다.
+//  필요한 Secrets: WOOSIN_NW_CLIENT_ID, WOOSIN_NW_CLIENT_SECRET (선택: WOOSIN_NW_ALLOWED_DOMAINS)
 //  네이버웍스 토큰은 UserInfo 확인 후 바로 버리고 어디에도 저장/로그하지 않는다.
 //
 //  배포 시 "JWT 검증(Verify JWT)" 은 반드시 꺼야 한다(브라우저 이동으로 호출되기 때문).
@@ -27,11 +28,14 @@ const STATE_COOKIE = "nw_state";
 const STATE_MAX_AGE_SEC = 600; // 10분
 const HTTP_TIMEOUT_MS = 8000;
 
+// ⚠️ Supabase Secrets 는 같은 프로젝트의 모든 Edge Function 이 함께 쓴다.
+//    다른 앱(예: 협력점관리앱)과 이름이 겹치면 서로 값을 덮어쓰므로 우신 전용 이름(WOOSIN_NW_*)만 읽는다.
 const env = (k: string) => (Deno.env.get(k) || "").trim();
-const CLIENT_ID = env("NAVER_WORKS_CLIENT_ID");
-const CLIENT_SECRET = env("NAVER_WORKS_CLIENT_SECRET");
-const APP_URL = env("APP_PUBLIC_BASE_URL") || "https://wooriwoosin.github.io/woosin/";
-const ALLOWED_DOMAINS = env("NAVER_WORKS_ALLOWED_DOMAINS")
+const CLIENT_ID = env("WOOSIN_NW_CLIENT_ID");
+const CLIENT_SECRET = env("WOOSIN_NW_CLIENT_SECRET");
+// 돌아갈 주소는 비밀값이 아니므로 코드에 고정 (공용 Secret 에 두면 다른 앱이 바꿔버릴 수 있음)
+const APP_URL = "https://wooriwoosin.github.io/woosin/";
+const ALLOWED_DOMAINS = (env("WOOSIN_NW_ALLOWED_DOMAINS") || "woori777.by-works.com")
   .toLowerCase().split(",").map((s) => s.trim().replace(/^@/, "")).filter(Boolean);
 const SUPABASE_URL = env("SUPABASE_URL").replace(/\/+$/, "");
 const SERVICE_KEY = env("SUPABASE_SERVICE_ROLE_KEY");
@@ -141,7 +145,12 @@ async function callback(url: URL, req: Request): Promise<Response> {
         redirect_uri: CALLBACK_URL,
       }),
     });
-    if (!tr.ok) return fail("token", `status ${tr.status}`);
+    if (!tr.ok) {
+      // 네이버웍스가 준 오류 코드(예: invalid_client)와 사용 중인 Client ID 앞 6자리만 기록 (Secret 은 기록 안 함)
+      let perr = "";
+      try { perr = String((await tr.json()).error || ""); } catch (_e) { /* 무시 */ }
+      return fail("token", `status ${tr.status} ${perr} client_id=${CLIENT_ID.slice(0, 6)}…`);
+    }
     const tj = await tr.json();
     accessToken = String(tj.access_token || "");
     // id_token 은 토큰 엔드포인트에서 서버가 TLS로 직접 받은 것이므로 내용(claims)만 읽어 보조로 사용
@@ -207,7 +216,8 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   if (req.method !== "GET") return new Response("Method Not Allowed", { status: 405 });
   if (!CLIENT_ID || !CLIENT_SECRET || !SUPABASE_URL || !SERVICE_KEY || ALLOWED_DOMAINS.length === 0) {
-    return fail("config", "missing secrets");
+    const missing = [!CLIENT_ID && "WOOSIN_NW_CLIENT_ID", !CLIENT_SECRET && "WOOSIN_NW_CLIENT_SECRET"].filter(Boolean).join(",");
+    return fail("config", `missing secrets: ${missing}`);
   }
   try {
     if (url.pathname.endsWith("/start")) return await start();
