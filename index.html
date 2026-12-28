@@ -1814,7 +1814,10 @@ async function supaDispatch(action, data){
           irows=irows.filter(function(r){ return !have[r.id]; });
           if(irows.length) _chk(await sb.from('팀카드사용내역').insert(irows));
         }
-        return { ok:true, inserted:irows.length, deleted:dels.length };
+        // 금액 수정 (엑셀 불러오기로 들어온 wc_ 건만, 금액만 바꿈 — 내역/비고는 그대로)
+        var fixes=(data.fixes||[]).filter(function(f){ return /^wc_/.test(f.id); });
+        for(var fi=0; fi<fixes.length; fi++) _chk(await sb.from('팀카드사용내역').update({ amount:Number(fixes[fi].amount)||0 }).eq('id',fixes[fi].id));
+        return { ok:true, inserted:irows.length, deleted:dels.length, fixed:fixes.length };
       }
       case 'updateTeamCardUsage': { _chk(await sb.from('팀카드사용내역').update(data.fields||{}).eq('id',data.id)); return { ok:true }; }
       case 'deleteTeamCardUsage': { _chk(await sb.from('팀카드사용내역').delete().eq('id',data.id)); return { ok:true }; }
@@ -5971,23 +5974,33 @@ function tciParseFile(file){
           if(pm&&y1==null){ y1=+pm[1]; m1=+pm[2]; y2=+pm[3]; }
           var hi=cells.indexOf('이용일자');
           if(hi!==-1&&cells.some(function(c){ return c.indexOf('승인번호')!==-1; })){ // 머리줄(페이지마다 반복됨)
+            // 우리카드 양식이 두 가지라 둘 다 처리:
+            //  (예전) …승인금액(원) · 접수/취소 상태칸   (새)  …승인금액 · 취소금액 (상태칸 없음)
             col={}; cells.forEach(function(c,i){
-              if(c==='이용일자') col.dt=i; else if(c.indexOf('승인번호')!==-1) col.no=i; else if(c.indexOf('이용카드')!==-1) col.card=i;
-              else if(c.indexOf('가맹점')!==-1) col.mer=i; else if(c.indexOf('승인금액')!==-1&&c.indexOf('원')!==-1) col.amt=i;
-              else if(c.indexOf('접수')!==-1||c.indexOf('취소')!==-1) col.st=i; else if(c.indexOf('매출구분')!==-1) col.kind=i; });
+              var h=c.replace(/\s+/g,'');
+              if(h==='이용일자') col.dt=i; else if(h.indexOf('승인번호')!==-1) col.no=i; else if(h.indexOf('이용카드')!==-1) col.card=i;
+              else if(h.indexOf('가맹점')!==-1) col.mer=i;
+              else if(h.indexOf('승인금액')!==-1){ if(!/외화|USD|달러/i.test(h)&&(col.amt==null||/원/.test(h))) col.amt=i; }
+              else if(h.indexOf('취소금액')!==-1) col.camt=i;
+              else if(h.indexOf('접수')!==-1||h.indexOf('취소')!==-1) col.st=i; else if(h.indexOf('매출구분')!==-1) col.kind=i; });
+            if(col.amt==null) col.bad='승인금액 칸을 찾을 수 없어요';
             return;
           }
-          if(!col) return;
+          if(!col||col.bad) return;
           var dm=String(cells[col.dt]||'').match(/^(\d{1,2})\.(\d{1,2})\s+(\d{1,2}:\d{2})/);
           if(!dm) return;
           var mon=+dm[1], day=+dm[2], yr=(y1==null)?new Date().getFullYear():(y1===y2||mon>=m1?y1:y2);
-          var amtRaw=String(cells[col.amt]||'0').replace(/[,원\s]/g,''), amt=Number(amtRaw)||0;
-          var st=String(cells[col.st]||'');
+          var num=function(v){ return Number(String(v==null?'':v).replace(/[,원\s]/g,''))||0; };
+          var amt=num(cells[col.amt]), camt=(col.camt!=null)?Math.abs(num(cells[col.camt])):0;
+          var st=(col.st!=null)?String(cells[col.st]||''):'';
+          // 취소금액이 있으면: 전액 취소 → 승인취소, 일부 취소 → 남은 금액만
+          var fullCancel=camt>0&&camt>=Math.abs(amt), net=Math.abs(amt)-(fullCancel?0:camt);
           var last4=String(cells[col.card]||'').replace(/\D/g,'').slice(-4);
           rows.push({date:yr+'-'+String(mon).padStart(2,'0')+'-'+String(day).padStart(2,'0'), time:dm[3],
             approvalNo:String(cells[col.no]||'').replace(/\s/g,''), last4:last4, merchant:String(cells[col.mer]||'').replace(/\s+/g,' '),
-            amount:Math.abs(amt), status:st, kind:String(cells[col.kind]||''), cancel:(/취소/.test(st)||amt<0)});
+            amount:net, status:st, kind:String(cells[col.kind]||''), cancel:(/취소/.test(st)||amt<0||fullCancel)});
         });
+        if(col&&col.bad) return resolve({file:file.name,error:'우리카드 엑셀 형식을 읽지 못했어요 ('+col.bad+')'});
         if(!col) return resolve({file:file.name,error:'우리카드 "승인 상세내역" 형식이 아니에요 (이용일자·승인번호 머리줄 없음)'});
         resolve({file:file.name,company:company,rows:rows});
       }catch(e){ resolve({file:file.name,error:'파일을 읽을 수 없어요: '+e.message}); }
@@ -6018,7 +6031,11 @@ function tciBuildPreview(){
       var cancelled=g.some(function(r){ return r.cancel; });
       var it={id:id,date:base.date,time:base.time,card:card,last4:base.last4,merchant:base.merchant,amount:base.amount,approvalNo:base.approvalNo,desc:base.merchant};
       if(cancelled){ it.state=existing[id]?'cancel-del':'cancel-skip'; it.checked=!!existing[id]; }
-      else if(existing[id]){ it.state='dup'; it.checked=false; }
+      else if(existing[id]){
+        // 예전 버그로 0원 등 다른 금액이 들어간 건은 '금액 수정'으로 바로잡기
+        if(Number(existing[id].amount)!==base.amount){ it.state='fix'; it.oldAmount=Number(existing[id].amount)||0; it.checked=true; }
+        else { it.state='dup'; it.checked=false; }
+      }
       else {
         var sus=manual.find(function(u){ return u.cardId===card.id&&u.date===base.date&&Number(u.amount)===base.amount; });
         if(sus){ it.state='suspect'; it.suspectDesc=sus.desc; it.checked=false; } else { it.state='new'; it.checked=true; }
@@ -6030,27 +6047,27 @@ function tciBuildPreview(){
   });
 }
 function tciRender(errs,others){
-  var cnt={new:0,dup:0,suspect:0,cdel:0,cskip:0};
-  TCI_ITEMS.forEach(function(it){ if(it.state==='new')cnt.new++; else if(it.state==='dup')cnt.dup++; else if(it.state==='suspect')cnt.suspect++; else if(it.state==='cancel-del')cnt.cdel++; else cnt.cskip++; });
+  var cnt={new:0,dup:0,suspect:0,cdel:0,cskip:0,fix:0};
+  TCI_ITEMS.forEach(function(it){ if(it.state==='new')cnt.new++; else if(it.state==='fix')cnt.fix++; else if(it.state==='dup')cnt.dup++; else if(it.state==='suspect')cnt.suspect++; else if(it.state==='cancel-del')cnt.cdel++; else cnt.cskip++; });
   var files=TCI_PARSED.filter(function(f){ return !f.error; }).map(function(f){ return ntEsc(f.company||f.file)+' '+f.rows.length+'건'; }).join(' · ');
   var oth=Object.keys(others).sort();
   var html='<b>읽은 파일:</b> '+(files||'-')+'<br>'+
-    '<b>팀카드 내역:</b> 새로 등록 <b style="color:var(--ac)">'+cnt.new+'</b>건'+(cnt.dup?' · 이미 등록됨 '+cnt.dup+'건(제외)':'')+(cnt.suspect?' · <span style="color:var(--wn)">수기 등록과 겹침 의심 '+cnt.suspect+'건(체크 해제됨)</span>':'')+
+    '<b>팀카드 내역:</b> 새로 등록 <b style="color:var(--ac)">'+cnt.new+'</b>건'+(cnt.fix?' · <span style="color:var(--wn)">금액 수정 '+cnt.fix+'건</span>':'')+(cnt.dup?' · 이미 등록됨 '+cnt.dup+'건(제외)':'')+(cnt.suspect?' · <span style="color:var(--wn)">수기 등록과 겹침 의심 '+cnt.suspect+'건(체크 해제됨)</span>':'')+
     (cnt.cdel?' · <span style="color:var(--dg)">승인취소 → 기존 내역 삭제 '+cnt.cdel+'건</span>':'')+(cnt.cskip?' · 승인취소 '+cnt.cskip+'건(제외)':'');
   if(oth.length) html+='<details style="margin-top:2px"><summary style="cursor:pointer;color:var(--tm)">팀카드가 아닌 카드 '+oth.length+'장 내역은 제외했어요 (팀카드로 추가하려면 펼치기)</summary>'+
     oth.map(function(l){ return '<span style="white-space:nowrap;color:var(--tm)">'+ntEsc(others[l].company||'')+' ****'+l+'('+others[l].n+'건) <a href="#" class="tci-reg" data-l4="'+l+'" data-co="'+ntEsc(others[l].company||'')+'">+팀카드 등록</a></span>'; }).join(' · ')+'</details>';
   if(errs.length) html+='<br><span style="color:var(--dg)">'+errs.map(ntEsc).join('<br>')+'</span>';
   if(!TCI_ITEMS.length&&!errs.length) html+='<br><span style="color:var(--wn)">⚠️ 등록된 팀카드의 내역이 없어요. [+ 카드 등록]에서 카드 뒤 4자리를 입력했는지 확인해 주세요.</span>';
   document.getElementById('tci-summary').innerHTML=html;
-  var stLabel={'new':'<span style="color:var(--ac)">새로 등록</span>','dup':'<span style="color:var(--tm)">이미 등록됨</span>','suspect':'<span style="color:var(--wn)">겹침 의심</span>','cancel-del':'<span style="color:var(--dg)">승인취소 → 삭제</span>','cancel-skip':'<span style="color:var(--tm)">승인취소</span>'};
+  var stLabel={'new':'<span style="color:var(--ac)">새로 등록</span>','dup':'<span style="color:var(--tm)">이미 등록됨</span>','suspect':'<span style="color:var(--wn)">겹침 의심</span>','cancel-del':'<span style="color:var(--dg)">승인취소 → 삭제</span>','cancel-skip':'<span style="color:var(--tm)">승인취소</span>','fix':'<span style="color:var(--wn)">금액 수정</span>'};
   var head='<tr><th><input type="checkbox" id="tci-all"></th><th>날짜</th><th>카드</th><th>내역 (수정 가능)</th><th>금액</th><th>상태</th></tr>';
   var body=TCI_ITEMS.map(function(it,i){
-    var canPick=(it.state==='new'||it.state==='suspect'||it.state==='cancel-del');
+    var canPick=(it.state==='new'||it.state==='suspect'||it.state==='cancel-del'||it.state==='fix');
     return '<tr style="'+(canPick?'':'color:var(--tm)')+'"><td><input type="checkbox" class="tci-ck" data-i="'+i+'"'+(it.checked?' checked':'')+(canPick?'':' disabled')+'></td>'+
       '<td style="white-space:nowrap">'+it.date.slice(5)+' '+it.time+'</td><td style="white-space:nowrap">'+ntEsc(it.card?it.card.name:'****'+it.last4)+'</td>'+
       '<td>'+(it.state==='new'||it.state==='suspect'?'<input type="text" class="tci-desc" data-i="'+i+'" value="'+ntEsc(it.desc)+'" style="width:100%;min-width:180px;padding:3px 6px;border:1.5px solid var(--b);border-radius:5px;font-size:12px">':ntEsc(it.merchant))+
         (it.state==='suspect'?'<div style="font-size:11px;color:var(--wn)">수기 등록: '+ntEsc(it.suspectDesc||'')+'</div>':'')+'</td>'+
-      '<td style="text-align:right;white-space:nowrap">'+it.amount.toLocaleString()+'</td><td style="white-space:nowrap">'+stLabel[it.state]+'</td></tr>';
+      '<td style="text-align:right;white-space:nowrap">'+(it.state==='fix'?'<s style="color:var(--tm)">'+it.oldAmount.toLocaleString()+'</s> → ':'')+it.amount.toLocaleString()+'</td><td style="white-space:nowrap">'+stLabel[it.state]+'</td></tr>';
   }).join('');
   var tbl=document.getElementById('tci-table');
   tbl.innerHTML=head+(body||'<tr><td colspan="6" style="text-align:center;color:var(--tm);padding:16px">가져올 팀카드 내역이 없습니다.</td></tr>');
@@ -6084,15 +6101,16 @@ document.getElementById('tci-save') && document.getElementById('tci-save').addEv
     return {id:it.id,date:it.date,cardId:it.card.id,desc:String(it.desc||it.merchant).trim(),amount:it.amount,note:it.time+' 승인'};
   });
   var dels=pick.filter(function(it){ return it.state==='cancel-del'; }).map(function(it){ return it.id; });
-  if(!rows.length&&!dels.length) return;
+  var fixes=pick.filter(function(it){ return it.state==='fix'; }).map(function(it){ return {id:it.id,amount:it.amount}; });
+  if(!rows.length&&!dels.length&&!fixes.length) return;
   var btn=document.getElementById('tci-save'); btn.disabled=true; btn.textContent='저장 중...';
-  api('importTeamCardUsage',{rows:rows,deleteIds:dels}).then(function(res){
+  api('importTeamCardUsage',{rows:rows,deleteIds:dels,fixes:fixes}).then(function(res){
     btn.disabled=false;
     if(!res.ok){ alert(res.error||'저장 실패'); btn.textContent='저장'; return; }
-    addLog('팀카드 이용내역 엑셀 불러오기: 등록 '+res.inserted+'건'+(res.deleted?' / 취소삭제 '+res.deleted+'건':''));
+    addLog('팀카드 이용내역 엑셀 불러오기: 등록 '+res.inserted+'건'+(res.fixed?' / 금액수정 '+res.fixed+'건':'')+(res.deleted?' / 취소삭제 '+res.deleted+'건':''));
     closeM('m-tc-import');
     var ms={}; rows.forEach(function(r){ ms[r.date.slice(0,7)]=1; });
-    alert('✅ '+res.inserted+'건 등록'+(res.deleted?', 승인취소 '+res.deleted+'건 삭제':'')+' 했어요.'+(Object.keys(ms).length>1?'\n('+Object.keys(ms).sort().join(', ')+' 월에 나눠 들어갔어요)':''));
+    alert('✅ '+res.inserted+'건 등록'+(res.fixed?', 금액 '+res.fixed+'건 수정':'')+(res.deleted?', 승인취소 '+res.deleted+'건 삭제':'')+' 했어요.'+(Object.keys(ms).length>1?'\n('+Object.keys(ms).sort().join(', ')+' 월에 나눠 들어갔어요)':''));
     loadTeamCard();
   });
 });
