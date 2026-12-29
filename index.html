@@ -1238,6 +1238,10 @@ var ETC_TYPES={};
 
 // ── 팀 목록 (관리자가 '설정' 탭에서 수정 가능, 기본값 2개) ──
 var TEAMS_FLAT=['우신기술사업부','우신1팀'];
+var TEAM_ADDITIONS=[{flag:'teamAdd_20261229',team:'우신2팀',after:'우신1팀'}]; // 우신영업사업부 조직개편 — 우신2팀(SKY 담당) 신설
+// 실적 화면에서 기본으로 접어둘 팀 (실적 비중이 낮은 팀)
+var FOLD_TEAMS=['우신2팀'];
+function isFoldTeam(team){ return FOLD_TEAMS.indexOf(team)!==-1; }
 // ── 스킬 카테고리/항목 (관리자가 '설정' 탭에서 수정 가능) ──
 var SKILL_CATALOG=[
   {cat:'인증 및 간편신청서',items:['신규','약정갱신','상품권/청구매체(SO처리포함)','간편신청서 작성']},
@@ -1513,6 +1517,16 @@ function loadGlobalSettings(cb){
         var save=Object.assign({skillCatalog:SKILL_CATALOG.map(function(c){ return {cat:c.cat,items:c.items.slice()}; })},skillFlags);
         api('saveSettings',save);
       }
+      // 조직개편으로 생긴 팀을 팀 목록에 한 번만 추가 (관리자만 저장, 나중에 설정에서 지워도 다시 안 생김)
+      TEAM_ADDITIONS.forEach(function(ad){
+        if(s[ad.flag]||!CU||CU.role!=='admin') return;
+        if(TEAMS_FLAT.indexOf(ad.team)===-1){
+          var at=TEAMS_FLAT.indexOf(ad.after);
+          if(at===-1) TEAMS_FLAT.push(ad.team); else TEAMS_FLAT.splice(at+1,0,ad.team);
+        }
+        var sv={TEAMS_FLAT:TEAMS_FLAT.slice()}; sv[ad.flag]='1';
+        api('saveSettings',sv);
+      });
       if(s.perfaggFixdur&&s.perfaggFixdur.length){PA_FIXDUR.length=0;PA_FIXDUR.push.apply(PA_FIXDUR,s.perfaggFixdur);}
     }
     if(cb) cb();
@@ -5433,6 +5447,7 @@ function teamSortKey(team){
   if(team==='우신1팀') return 0;
   if(team==='천안청약팀') return 1;
   if(team==='우신영업사업부') return 999;
+  if(isFoldTeam(team)) return 900;
   return 500;
 }
 function paRenderResult(){
@@ -5503,6 +5518,7 @@ function paRenderResult(){
 
   wrap.innerHTML=Object.keys(teams).sort(function(a,b){return teamSortKey(a)-teamSortKey(b);}).map(function(team){
     var cards=teams[team].map(buildCard).join('');
+    if(isFoldTeam(team)) return '<details class="pa-team-block pa-team-fold"><summary class="pa-team-hd" style="cursor:pointer">'+team+' ('+teams[team].length+'명) — 클릭하여 펼치기/접기</summary>'+cards+'</details>';
     return '<div class="pa-team-block"><div class="pa-team-hd">'+team+'</div>'+cards+'</div>';
   }).join('')+
   (retiredList.length?
@@ -5747,8 +5763,8 @@ function loadAllPerfNewRender(){
             pill(p.인증,'인증'+(Number(p.인증)>0?(' (일반'+(Number(p.인증_일반)||0)+'/약갱'+(Number(p.인증_약갱)||0)+')'):''),'pa-c-auth')+pill(p.간편작성,'간편작성','pa-c-simple')+callPills+'</div>'+
         '</div>';
       }).join('');
-      // 우신영업사업부는 기본 접힘(클릭해서 펼치기)
-      if(team==='우신영업사업부'){
+      // 우신영업사업부·우신2팀은 기본 접힘(클릭해서 펼치기)
+      if(team==='우신영업사업부'||isFoldTeam(team)){
         return '<details class="pa-team-block pa-team-fold"><summary class="pa-team-hd" style="cursor:pointer">'+team+' ('+teams[team].length+'명) — 클릭하여 펼치기/접기</summary>'+cards+'</details>';
       }
       return '<div class="pa-team-block"><div class="pa-team-hd">'+team+'</div>'+cards+'</div>';
@@ -6285,7 +6301,9 @@ function prFetchAndRender(){
     emps.forEach(function(u){ if(sums[u.id]) { sums[u.id].name=u.name; sums[u.id].team=u.retired?'(퇴사자)':(u.team||'미지정'); sums[u.id].retired=!!u.retired; sums[u.id].retiredAt=u.retiredAt||''; } });
     if(statusEl) statusEl.textContent=start+' ~ '+end+' · '+Object.keys(sums).length+'명 실적 있음 (근무시간 8h/일 - 연차·고정업무 시간 차감 기준 환산)';
     prRenderTable(sums);
-    prRenderChart(sums);
+    // 그래프에서도 접어둔 팀(우신2팀 등)은 제외
+    var chartSums={}; Object.keys(sums).forEach(function(id){ if(!isFoldTeam(sums[id].team)) chartSums[id]=sums[id]; });
+    prRenderChart(chartSums);
   });
 }
 // 접수·처리업무 환산점수 (건수×가중치, PR_WEIGHTS)
@@ -6315,28 +6333,38 @@ function prRenderTable(sums){
     if(rb===null) return -1;
     return rb-ra;
   }
-  var activeIds=Object.keys(sums).filter(function(id){return !sums[id].retired;}).sort(byRate);
+  var activeIds=Object.keys(sums).filter(function(id){return !sums[id].retired&&!isFoldTeam(sums[id].team);}).sort(byRate);
   var retiredIds=Object.keys(sums).filter(function(id){return sums[id].retired;}).sort(byRate);
+  // 접어둘 팀(우신2팀 등): 맨 아래 따로, 전체 합계에서 제외
+  var foldIds=Object.keys(sums).filter(function(id){return !sums[id].retired&&isFoldTeam(sums[id].team);}).sort(byRate);
   var ids=activeIds.concat(retiredIds);
   var head='<tr><th>팀</th><th>이름</th><th>유선신규</th><th>약갱/업셀</th><th>유선기타</th><th>기가아이즈</th><th>무선</th><th>상품권</th><th>인증<br><span style="font-weight:400;font-size:10.5px">일반(약갱)</span></th><th>간편작성</th><th>발신</th><th>수신</th><th>땡김</th><th>VOC</th><th>합계(점)</th><th>고정업무(h)</th><th>가용시간(h)</th><th>환산실적(점/h)</th><th>퇴사일</th></tr>';
   var grand={유선신규:0,약정갱신:0,유선기타:0,기가아이즈:0,무선:0,상품권:0,인증:0,인증_일반:0,인증_약갱:0,간편작성:0,발신콜:0,수신콜:0,땡김콜:0,VOC:0,fixdurHours:0,availableHours:0};
-  var body=ids.map(function(id){
+  function rowHtml(id, inGrand, extraAttr){
     var s=sums[id];
     var total=prTotal(s);
     var rate=prRate(s);
+    if(inGrand){
     PR_CATS.forEach(function(c){grand[c]+=s[c];});
     grand.상품권+=(s.상품권||0); grand.인증+=(s.인증||0); grand.인증_일반+=(s.인증_일반||0); grand.인증_약갱+=(s.인증_약갱||0); grand.간편작성+=(s.간편작성||0);
     grand.발신콜+=s.발신콜; grand.수신콜+=s.수신콜; grand.땡김콜+=s.땡김콜; grand.VOC+=s.VOC;
     grand.fixdurHours+=s.fixdurHours; grand.availableHours+=s.availableHours;
+    }
     var rowStyle=s.retired?' style="background:#F5F5F5;color:var(--tm)"':'';
-    return '<tr'+rowStyle+'><td class="tc">'+s.team+'</td><td style="font-weight:600">'+s.name+'</td>'+
+    return '<tr'+rowStyle+(extraAttr||'')+'><td class="tc">'+s.team+'</td><td style="font-weight:600">'+s.name+'</td>'+
       '<td>'+s.유선신규+'</td><td>'+s.약정갱신+'</td><td>'+s.유선기타+'</td><td>'+s.기가아이즈+'</td><td>'+s.무선+'</td><td>'+(s.상품권||0)+'</td><td>'+prAuthCell(s)+'</td><td>'+(s.간편작성||0)+'</td>'+
       '<td>'+s.발신콜+'</td><td>'+s.수신콜+'</td><td>'+s.땡김콜+'</td><td>'+s.VOC+'</td>'+
       '<td style="font-weight:700">'+total.toFixed(1)+'</td>'+
       '<td>'+s.fixdurHours.toFixed(1)+'</td><td>'+s.availableHours.toFixed(1)+'</td>'+
       '<td style="font-weight:800;color:var(--ac)">'+(rate!==null?rate.toFixed(2):'-')+'</td>'+
       '<td style="font-size:11px;color:var(--tm)">'+(s.retired?(s.retiredAt||'-'):'')+'</td></tr>';
-  }).join('');
+  }
+  var body=ids.map(function(id){ return rowHtml(id,true); }).join('');
+  if(foldIds.length){
+    var ft={}; foldIds.forEach(function(id){ ft[sums[id].team]=1; });
+    body+='<tr class="pr-fold-tgl" style="cursor:pointer;background:var(--al)"><td colspan="19" style="text-align:left;font-weight:700;color:var(--ad);padding:8px 12px">▶ '+Object.keys(ft).join('·')+' '+foldIds.length+'명 — 클릭하여 펼치기 <span style="font-weight:400;color:var(--tm);font-size:11.5px">(순위·전체 합계에서 제외)</span></td></tr>'+
+      foldIds.map(function(id){ return rowHtml(id,false,' class="pr-fold-row" style="display:none;background:#FCFAFB"'); }).join('');
+  }
   var grandTotal=prTotal(grand);
   var grandRate=prRate(grand);
   var footRow='<tr style="background:var(--bg);font-weight:800"><td colspan="2">전체 합계</td>'+
@@ -6346,6 +6374,12 @@ function prRenderTable(sums){
     '<td style="color:var(--ac)">'+(grandRate!==null?grandRate.toFixed(2):'-')+'</td><td></td></tr>';
   tbl.innerHTML=head+(body||'<tr><td colspan="19" style="color:var(--tm);padding:16px;text-align:center">해당 기간 데이터가 없습니다.</td></tr>')+footRow+
     '<tr><td colspan="19" style="font-size:11px;color:var(--tm);text-align:left;padding:8px 6px;border:none">환산 가중치(건당 점수): '+prWeightLegend()+' · 무선 개통·인증(일반/약갱) 때 생기는 사전인증 발신콜은 무선+인증 건수만큼 빼고 0점</td></tr>';
+  var tg=tbl.querySelector('.pr-fold-tgl');
+  if(tg) tg.addEventListener('click',function(){
+    var rows=tbl.querySelectorAll('.pr-fold-row'), open=rows.length&&rows[0].style.display==='none';
+    rows.forEach(function(r){ r.style.display=open?'':'none'; });
+    var td=tg.querySelector('td'); td.innerHTML=td.innerHTML.replace(open?'▶':'▼',open?'▼':'▶').replace(open?'펼치기':'접기',open?'접기':'펼치기');
+  });
 }
 // 인증 칸: 일반 건수 + (약갱 건수)
 function prAuthCell(s){ var g=s.인증_일반||0, y=s.인증_약갱||0; return g+(y?'<span style="font-size:10.5px;color:var(--tm)"> ('+y+')</span>':''); }
