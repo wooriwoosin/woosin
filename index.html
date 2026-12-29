@@ -196,6 +196,9 @@ table.pt td.otc{background:#FFF8F8;}
 .cc-ot{background:#FCEBEB;color:#A32D2D;}
 .cc-hw{background:#E8ECF7;color:#2A3A7A;}
 .cc-gg{background:#E6F4EA;color:#1B6B3A;}
+.cc-tb{display:inline-block;font-size:8.5px;font-weight:800;line-height:1;padding:2px 4px;border-radius:4px;margin-right:3px;vertical-align:1px;color:#fff;letter-spacing:-.2px;}
+.cc-tb.tb1{background:#E0628F;}
+.cc-tb.tb2{background:#5B8DEF;}
 .cpop{display:none;position:fixed;background:var(--s);border:1.5px solid var(--b);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.15);padding:14px;min-width:220px;z-index:400;max-height:min(480px,calc(100vh - 20px));overflow-y:auto;}
 .cpop.open{display:block;}
 .cpop h4{font-size:13px;font-weight:600;margin-bottom:10px;}
@@ -228,6 +231,7 @@ table.pt td.otc{background:#FFF8F8;}
   /* 모바일 달력: 일~토 7칸이 한 화면에 들어오도록 여백·글자 축소, 긴 연차명은 칸 안에서 줄바꿈 */
   .cal-day{padding:4px 2px;min-height:76px;}.cal-dow{padding:6px 0;font-size:10px;}.cdn{font-size:11px;margin-bottom:2px;}
   .cal-chips{gap:2px;}.cc{font-size:9.5px;padding:1px 2px;letter-spacing:-.4px;word-break:break-all;line-height:1.25;}
+  .cc-tb{display:table;margin:1px 0 1px;font-size:8px;padding:1px 3px;}
   .cal-nav{gap:8px;flex-wrap:wrap;}.cal-nav h3{font-size:15px;white-space:nowrap;}.cal-nav-b .btn{white-space:nowrap;padding:5px 9px;}}
 /* ── 실적집계(perfagg) 도구 & 전체실적(allperf) 카드 ── */
 .pa-team-block{margin-bottom:16px;}
@@ -1535,6 +1539,13 @@ function loadGlobalSettings(cb){
 // 직원 이름 조회 맵 (empId → 현재 이름). 퇴사 처리 등으로 이름이 바뀌면
 // 과거 실적/연차 기록에도 항상 "현재 이름"이 표시되도록 별도 조회에 사용.
 var _empNameById={};
+var _empTeamById={}; // 직원id → 팀 (달력 팀 배지용)
+// 달력에 팀 배지를 붙일 팀 (그 외 팀·사업부원은 배지 없음)
+var CAL_TEAM_BADGES={'우신1팀':{t:'1팀',c:'tb1'},'우신2팀':{t:'2팀',c:'tb2'}};
+function calTeamBadge(empId){
+  var b=CAL_TEAM_BADGES[_empTeamById[empId]]; if(!b) return null;
+  var sp=document.createElement('span'); sp.className='cc-tb '+b.c; sp.textContent=b.t; return sp;
+}
 function dispName(empId,fallback){
   if(empId&&_empNameById[empId]) return _empNameById[empId];
   return fallback||'';
@@ -1555,8 +1566,10 @@ function tenureStr(hire, endStr){
 function refreshEmpNameMap(cb){
   api('getAllUsers',{}).then(function(r){
     if(r.ok){
-      _empNameById={};
-      r.employees.forEach(function(u){_empNameById[u.id]=u.name;});
+      _empNameById={}; _empTeamById={};
+      r.employees.forEach(function(u){_empNameById[u.id]=u.name; _empTeamById[u.id]=u.team||'';});
+      // 달력이 이미 그려져 있으면 팀 배지를 붙이려고 다시 그림
+      var pc=document.getElementById('pg-cal'); if(pc&&pc.classList.contains('active')&&typeof renderCal==='function') try{ renderCal(); }catch(e){}
     }
     if(cb) cb();
   });
@@ -2600,13 +2613,19 @@ function makeDayEl(ds,dayNum,other){
   cAn.filter(function(a){return a.date===ds;}).forEach(function(a){
     var t=ATYPES.find(function(x){return x.k===a.type;})||{c:'cc-an'};
     var nm=dispName(a.empId,a.empName);
-    var ch=document.createElement('div'); ch.className='cc '+t.c; ch.title=nm+' '+a.type;
-    ch.textContent=nm+' '+a.type; chips.appendChild(ch);
+    var ch=document.createElement('div'); ch.className='cc '+t.c;
+    var tb=calTeamBadge(a.empId);
+    ch.title=(tb?tb.textContent+' ':'')+nm+' '+a.type;
+    if(tb) ch.appendChild(tb);
+    ch.appendChild(document.createTextNode(nm+' '+a.type)); chips.appendChild(ch);
   });
   cPf.filter(function(p){return p.date===ds&&p.attendStatus&&p.attendStatus.indexOf('야근')!==-1;}).forEach(function(p){
     var nm=dispName(p.empId,p.empName);
-    var ch=document.createElement('div'); ch.className='cc cc-ot'; ch.title=nm+' 야근';
-    ch.textContent=nm+' 야근'; chips.appendChild(ch);
+    var ch=document.createElement('div'); ch.className='cc cc-ot';
+    var tb=calTeamBadge(p.empId);
+    ch.title=(tb?tb.textContent+' ':'')+nm+' 야근';
+    if(tb) ch.appendChild(tb);
+    ch.appendChild(document.createTextNode(nm+' 야근')); chips.appendChild(ch);
   });
   el.appendChild(chips);
   return el;
