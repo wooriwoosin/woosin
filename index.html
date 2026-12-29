@@ -199,6 +199,7 @@ table.pt td.otc{background:#FFF8F8;}
 .cc-tb{display:inline-block;font-size:8.5px;font-weight:800;line-height:1;padding:2px 4px;border-radius:4px;margin-right:3px;vertical-align:1px;color:#fff;letter-spacing:-.2px;}
 .cc-tb.tb1{background:#E0628F;}
 .cc-tb.tb2{background:#5B8DEF;}
+.cc-tb.tb3{background:#2FA57D;}
 .cpop{display:none;position:fixed;background:var(--s);border:1.5px solid var(--b);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.15);padding:14px;min-width:220px;z-index:400;max-height:min(480px,calc(100vh - 20px));overflow-y:auto;}
 .cpop.open{display:block;}
 .cpop h4{font-size:13px;font-weight:600;margin-bottom:10px;}
@@ -1541,7 +1542,7 @@ function loadGlobalSettings(cb){
 var _empNameById={};
 var _empTeamById={}; // 직원id → 팀 (달력 팀 배지용)
 // 달력에 팀 배지를 붙일 팀 (그 외 팀·사업부원은 배지 없음)
-var CAL_TEAM_BADGES={'우신1팀':{t:'1팀',c:'tb1'},'우신2팀':{t:'2팀',c:'tb2'}};
+var CAL_TEAM_BADGES={'우신1팀':{t:'1팀',c:'tb1'},'우신2팀':{t:'2팀',c:'tb2'},'천안청약팀':{t:'천',c:'tb3'}};
 function calTeamBadge(empId){
   var b=CAL_TEAM_BADGES[_empTeamById[empId]]; if(!b) return null;
   var sp=document.createElement('span'); sp.className='cc-tb '+b.c; sp.textContent=b.t; return sp;
